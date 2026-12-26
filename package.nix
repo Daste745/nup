@@ -1,12 +1,16 @@
 {
   lib,
+  stdenv,
   pkg-config,
   rustPlatform,
+  buildPackages,
+  installShellFiles,
   rev ? "dirty",
 }:
 let
   inherit (lib.trivial) importTOML;
   inherit (lib.sources) cleanSource;
+  inherit (lib.strings) optionalString;
   cargoToml = importTOML ./Cargo.toml;
 in
 rustPlatform.buildRustPackage {
@@ -27,7 +31,23 @@ rustPlatform.buildRustPackage {
   buildType = "release";
   doCheck = false; # No tests
 
-  nativeBuildInputs = [ pkg-config ];
+  nativeBuildInputs = [
+    pkg-config
+    installShellFiles
+  ];
+
+  postInstall = optionalString (stdenv.hostPlatform.emulatorAvailable buildPackages) (
+    let
+      nup = "${stdenv.hostPlatform.emulator buildPackages} $out/bin/nup";
+    in
+    ''
+      installShellCompletion --cmd nup \
+        --bash    <(COMPLETE=bash ${nup}) \
+        --zsh     <(COMPLETE=zsh ${nup}) \
+        --fish    <(COMPLETE=fish ${nup}) \
+        --nushell <(COMPLETE=nu ${nup})
+    ''
+  );
 
   meta = {
     description = "Check for updates to flake inputs";
