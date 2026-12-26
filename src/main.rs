@@ -2,6 +2,7 @@ use misstep::Result;
 use pound::Parse;
 use std::{fs::File, path::PathBuf};
 use time::{format_description::StaticFormatDescription, macros::format_description};
+use yansi::Paint;
 
 use crate::{
     flake_meta::flake_meta,
@@ -28,6 +29,12 @@ fn main() -> Result<()> {
     caress::handle(Cli::SPEC);
     let cli = Cli::parse();
     // TODO)) `check` and `update` commands
+
+    yansi::whenever(yansi::Condition::from(|| {
+        yansi::Condition::stdout_is_tty()
+            && yansi::Condition::clicolor()
+            && yansi::Condition::no_color()
+    }));
 
     let dir: PathBuf = cli.dir.unwrap_or(".".to_owned()).into();
     let file_path = dir.join("flake.lock").canonicalize()?;
@@ -62,19 +69,27 @@ fn main() -> Result<()> {
             continue;
         }
 
-        println!("\n{name} ({flake_ref})");
+        let repo_url = match locked {
+            NodeLocked::Github { owner, repo, .. } => Some(github_repo_url(owner, repo)),
+            _ => None,
+        };
+        if let Some(url) = repo_url {
+            println!("\n{} ({flake_ref})", name.bold().link(&url));
+        } else {
+            println!("\n{} ({flake_ref})", name.bold());
+        };
 
         let current_short = short_rev(locked.rev());
         println!(
             " Current: {} ({})",
             current_short,
-            locked.last_modified().format(DATE_FORMAT)?,
+            locked.last_modified().format(DATE_FORMAT)?.dim(),
         );
         let latest_short = short_rev(&meta.revision);
         println!(
             " Latest:  {} ({})",
             latest_short,
-            meta.last_modified.format(DATE_FORMAT)?,
+            meta.last_modified.format(DATE_FORMAT)?.dim(),
         );
 
         if locked.rev() != meta.revision {
@@ -90,6 +105,10 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn github_repo_url(owner: &str, repo: &str) -> String {
+    format!("https://github.com/{owner}/{repo}")
 }
 
 fn short_rev(rev: &str) -> &str {
