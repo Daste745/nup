@@ -4,7 +4,7 @@
   };
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs, ... }:
     let
       inherit (nixpkgs.lib) genAttrs;
       systems = [
@@ -14,8 +14,20 @@
       ];
       pkgsFor = system: nixpkgs.legacyPackages.${system};
       eachSystem = f: genAttrs systems (system: f (pkgsFor system));
+      rev = self.shortRev or self.dirtyShortRev or "dirty";
     in
     {
+      packages = eachSystem (
+        pkgs:
+        let
+          nup = pkgs.callPackage ./package.nix { inherit rev; };
+        in
+        {
+          inherit nup;
+          default = nup;
+        }
+      );
+
       devShells = eachSystem (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
