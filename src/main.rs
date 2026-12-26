@@ -18,7 +18,7 @@ const DATE_FORMAT: StaticFormatDescription =
 #[derive(Parse)]
 struct Cli {
     /// Directory containing the flake.lock file (cwd by default)
-    dir: Option<String>,
+    dir: Option<PathBuf>,
 
     /// Show all entries, even without updates
     #[pound(short, long)]
@@ -36,7 +36,7 @@ fn main() -> Result<()> {
             && yansi::Condition::no_color()
     }));
 
-    let dir: PathBuf = cli.dir.unwrap_or(".".to_owned()).into();
+    let dir = cli.dir.unwrap_or_else(|| ".".into());
     let file_path = dir.join("flake.lock").canonicalize()?;
 
     let lock_file = File::open(&file_path)?;
