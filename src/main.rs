@@ -148,9 +148,16 @@ fn check_for_update(locked: &NodeLocked, original: &NodeOriginal) -> Result<Inpu
             current_rev.short(),
             latest_rev.short(),
         )),
-        // TODO)) Diff URL for tarball inputs (current_rev..new_rev)
-        //        This needs some special casing for `nixpkgs`
-        //        or other heuristics to find the github owner and repo
+        // NOTE: Special case for nixpkgs tarballs
+        NodeLocked::Tarball { rev, url, .. }
+            if url.starts_with("https://releases.nixos.org/nixpkgs") =>
+        {
+            Some(format!(
+                "https://github.com/nixos/nixpkgs/compare/{}...{}",
+                current_rev.short(),
+                latest_rev.short(),
+            ))
+        }
         _ => None,
     };
 
