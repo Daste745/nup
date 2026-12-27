@@ -45,21 +45,20 @@ fn main() -> Result<()> {
     let lock_file = File::open(&file_path)?;
     let lock: LockFile = serde_json::from_reader(lock_file)?;
 
-    let root_node_names = lock
+    let root_nodes: Vec<(&String, &Node)> = lock
         .root()
         .inputs
-        .values()
-        .map(|name| match name {
-            NodeInputs::One(name) => Some(name),
+        .iter()
+        .filter_map(|(name, inputs)| match inputs {
+            // NOTE: name=as declared in `flake.nix`, id=`nodes.<id>`
+            NodeInputs::One(id) => Some((name, id)),
             // TODO)) Don't let this happen at parse-time, or raise some warning
             _ => None,
         })
-        .flatten();
-    let root_nodes: Vec<(&String, &Node)> = root_node_names
-        .filter_map(|name| lock.node(name).map(|node| (name, node)))
+        .filter_map(|(name, id)| lock.node(id).map(|node| (name, node)))
         .collect();
 
-    println!("Checking for input updates in {}...", &file_path.display());
+    println!("Checking for input updates in {}...", file_path.display());
 
     let (tx, rx) = mpsc::channel();
     thread::scope(|s| -> Result<()> {
