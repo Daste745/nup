@@ -97,7 +97,6 @@ pub enum NodeLocked {
         #[serde(rename = "narHash")]
         nar_hash: String,
         rev: String,
-        #[allow(dead_code)]
         url: String,
     },
 }
@@ -120,7 +119,13 @@ impl NodeLocked {
     pub fn repo_url(&self) -> Option<String> {
         match self {
             Self::Github { owner, repo, .. } => Some(format!("https://github.com/{owner}/{repo}")),
-            _ => None,
+            Self::Tarball { url, .. } => {
+                // NOTE: Special case for nixpkgs tarballs
+                if url.starts_with("https://releases.nixos.org/nixpkgs") {
+                    return Some("https://github.com/nixos/nixpkgs".into());
+                }
+                None
+            }
         }
     }
 }
