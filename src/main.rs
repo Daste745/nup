@@ -74,14 +74,14 @@ fn main() -> Result<()> {
             let tx = tx.clone();
             s.spawn(move || {
                 let update = check_for_update(locked, original);
-                let _ = tx.send((name.clone(), original, update));
+                let _ = tx.send((name.clone(), locked, original, update));
             });
         }
         drop(tx);
 
         // Go through results as they come in
         let mut failed = Vec::new();
-        for (name, original, update) in rx {
+        for (name, locked, original, update) in rx {
             let flake_ref = original.flake_ref();
 
             let update = match update {
@@ -96,7 +96,7 @@ fn main() -> Result<()> {
                 continue;
             }
 
-            if let Some(repo_url) = original.repo_url() {
+            if let Some(repo_url) = locked.repo_url() {
                 println!("\n{} ({flake_ref})", name.bold().link(&repo_url));
             } else {
                 println!("\n{} ({flake_ref})", name.bold());
@@ -149,6 +149,9 @@ fn check_for_update(locked: &NodeLocked, original: &NodeOriginal) -> Result<Inpu
             current_rev.short(),
             latest_rev.short(),
         )),
+        // TODO)) Diff URL for tarball inputs (current_rev..new_rev)
+        //        This needs some special casing for `nixpkgs`
+        //        or other heuristics to find the github owner and repo
         _ => None,
     };
 

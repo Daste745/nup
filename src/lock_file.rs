@@ -101,6 +101,13 @@ impl NodeLocked {
             Self::Tarball { last_modified, .. } => *last_modified,
         }
     }
+
+    pub fn repo_url(&self) -> Option<String> {
+        match self {
+            Self::Github { owner, repo, .. } => Some(format!("https://github.com/{owner}/{repo}")),
+            _ => None,
+        }
+    }
 }
 
 /// `nodes.<name>.original`
@@ -110,7 +117,15 @@ impl NodeLocked {
 #[serde(tag = "type")]
 pub enum NodeOriginal {
     #[serde(rename = "indirect")]
-    Indirect { id: String },
+    Indirect {
+        /// Flake registry entry ID
+        id: String,
+        /// Commit hash
+        rev: Option<String>,
+        /// Branch or tag
+        #[serde(rename = "ref")]
+        ref_: Option<String>,
+    },
 
     #[serde(rename = "tarball")]
     Tarball { url: String },
@@ -159,15 +174,64 @@ impl NodeOriginal {
                     format!("{}?{}", url, params.join("&"))
                 }
             }
-            Self::Indirect { id } => id.to_owned(),
+            Self::Indirect { id, ref_, rev } => match (ref_, rev) {
+                (Some(ref_), Some(rev)) => format!("{id}/{ref_}/{rev}"),
+                (Some(ref_), None) => format!("{id}/{ref_}"),
+                (None, Some(rev)) => format!("{id}/{rev}"),
+                (None, None) => id.to_owned(),
+            },
             Self::Tarball { url } => url.to_owned(),
         }
     }
+}
 
-    pub fn repo_url(&self) -> Option<String> {
-        match self {
-            Self::Github { owner, repo, .. } => Some(format!("https://github.com/{owner}/{repo}")),
-            _ => None,
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flake_ref_indirect() {
+        let node = NodeOriginal::Indirect {
+            id: "nix-darwin".into(),
+            ref_: None,
+            rev: None,
+        };
+        assert_eq!(node.flake_ref(), "nix-darwin");
+    }
+
+    #[test]
+    fn flake_ref_indirect_with_ref() {
+        let node = NodeOriginal::Indirect {
+            id: "nix-darwin".into(),
+            ref_: Some("nix-darwin-26.05".into()),
+            rev: None,
+        };
+        assert_eq!(node.flake_ref(), "nix-darwin/nix-darwin-26.05");
+    }
+
+    #[test]
+    fn flake_ref_indirect_with_rev() {
+        let node = NodeOriginal::Indirect {
+            id: "nix-darwin".into(),
+            ref_: None,
+            rev: Some("aaa4e28e7cb148f657c0d96430eca40c2c1f3688".into()),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "nix-darwin/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
+        );
+    }
+
+    #[test]
+    fn flake_ref_indirect_with_ref_and_rev() {
+        let node = NodeOriginal::Indirect {
+            id: "nix-darwin".into(),
+            ref_: Some("nix-darwin-26.05".into()),
+            rev: Some("aaa4e28e7cb148f657c0d96430eca40c2c1f3688".into()),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "nix-darwin/nix-darwin-26.05/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
+        );
     }
 }
