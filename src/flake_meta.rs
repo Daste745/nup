@@ -16,6 +16,7 @@ pub fn flake_meta(flake_ref: &str) -> Result<FlakeMeta> {
     let cmd = NixCommand::new(nix_command::CommandKind::Flake)
         .arg("metadata")
         .arg("--json")
+        .arg("--no-write-lock-file")
         .arg(flake_ref);
 
     let out = cmd.output().context("failed to get flake metadata")?;
