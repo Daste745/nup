@@ -120,11 +120,11 @@ pub enum NodeOriginal {
     Indirect {
         /// Flake registry entry ID
         id: String,
-        /// Commit hash
-        rev: Option<String>,
         /// Branch or tag
         #[serde(rename = "ref")]
         ref_: Option<String>,
+        /// Commit hash
+        rev: Option<String>,
     },
 
     #[serde(rename = "tarball")]
@@ -134,11 +134,13 @@ pub enum NodeOriginal {
     Github {
         owner: String,
         repo: String,
-        /// Commit hash
-        rev: Option<String>,
         /// Branch or tag
         #[serde(rename = "ref")]
         ref_: Option<String>,
+        /// Commit hash
+        rev: Option<String>,
+        /// Directory within the repository
+        dir: Option<String>,
         /// Custom GitHub Enterprise host
         host: Option<String>,
     },
@@ -152,17 +154,19 @@ impl NodeOriginal {
                 repo,
                 ref_,
                 rev,
+                dir,
                 host,
             } => {
-                let url = if let Some(rev) = rev {
-                    format!("github:{owner}/{repo}/{rev}")
-                } else {
-                    format!("github:{owner}/{repo}")
+                let url = match (ref_, rev) {
+                    (Some(ref_), None) => format!("github:{owner}/{repo}/{ref_}"),
+                    // NOTE: Github inputs don't support ref+rev at once - rev is more specific
+                    (_, Some(rev)) => format!("github:{owner}/{repo}/{rev}"),
+                    (None, None) => format!("github:{owner}/{repo}"),
                 };
 
                 let mut params: Vec<String> = Vec::new();
-                if let Some(ref_) = ref_ {
-                    params.push(format!("ref={ref_}"))
+                if let Some(dir) = dir {
+                    params.push(format!("dir={dir}"))
                 }
                 if let Some(host) = host {
                     params.push(format!("host={host}"))
@@ -188,6 +192,142 @@ impl NodeOriginal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flake_ref_github() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: None,
+            rev: None,
+            dir: None,
+            host: None,
+        };
+        assert_eq!(node.flake_ref(), "github:nix-community/disko");
+    }
+
+    #[test]
+    fn flake_ref_github_with_ref() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: Some("v1.12.0".into()),
+            rev: None,
+            dir: None,
+            host: None,
+        };
+        assert_eq!(node.flake_ref(), "github:nix-community/disko/v1.12.0");
+    }
+
+    #[test]
+    fn flake_ref_github_with_rev() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: None,
+            rev: Some("f363468964b434f2d65cecc7d3f72562231947a6".into()),
+            dir: None,
+            host: None,
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "github:nix-community/disko/f363468964b434f2d65cecc7d3f72562231947a6",
+        );
+    }
+
+    #[test]
+    fn flake_ref_github_with_ref_and_rev() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: Some("v1.12.0".into()),
+            rev: Some("f363468964b434f2d65cecc7d3f72562231947a6".into()),
+            dir: None,
+            host: None,
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "github:nix-community/disko/f363468964b434f2d65cecc7d3f72562231947a6",
+            "Should ignore ref when rev is provided",
+        );
+    }
+
+    #[test]
+    fn flake_ref_github_with_dir() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: None,
+            rev: None,
+            dir: Some("contrib".into()),
+            host: None,
+        };
+        assert_eq!(node.flake_ref(), "github:nix-community/disko?dir=contrib");
+    }
+
+    #[test]
+    fn flake_ref_github_with_host() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: None,
+            rev: None,
+            dir: None,
+            host: Some("github.enterprise.com".into()),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "github:nix-community/disko?host=github.enterprise.com",
+        );
+    }
+
+    #[test]
+    fn flake_ref_github_with_dir_and_host() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: None,
+            rev: None,
+            dir: Some("contrib".into()),
+            host: Some("github.enterprise.com".into()),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "github:nix-community/disko?dir=contrib&host=github.enterprise.com"
+        );
+    }
+
+    #[test]
+    fn flake_ref_github_with_ref_and_host() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: Some("v1.12.0".into()),
+            rev: None,
+            dir: None,
+            host: Some("github.enterprise.com".into()),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "github:nix-community/disko/v1.12.0?host=github.enterprise.com",
+        );
+    }
+
+    #[test]
+    fn flake_ref_github_with_ref_and_dir() {
+        let node = NodeOriginal::Github {
+            owner: "nix-community".into(),
+            repo: "disko".into(),
+            ref_: Some("v1.12.0".into()),
+            rev: None,
+            dir: Some("contrib".into()),
+            host: None,
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "github:nix-community/disko/v1.12.0?dir=contrib",
+        );
+    }
 
     #[test]
     fn flake_ref_indirect() {
@@ -232,6 +372,17 @@ mod tests {
         assert_eq!(
             node.flake_ref(),
             "nix-darwin/nix-darwin-26.05/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
+        );
+    }
+
+    #[test]
+    fn flake_ref_tarball() {
+        let node = NodeOriginal::Tarball {
+            url: "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst".into(),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst",
         );
     }
 }
