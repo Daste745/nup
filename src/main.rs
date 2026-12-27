@@ -10,6 +10,7 @@ use crate::{
     flake_meta::flake_meta,
     lock_file::{LockFile, Node, NodeInputs, NodeLocked, NodeOriginal},
 };
+use nup::GitRev;
 
 mod flake_meta;
 mod lock_file;
@@ -192,19 +193,4 @@ fn print_update(update: &InputUpdate) -> Result<()> {
         }
     }
     Ok(())
-}
-
-#[derive(Debug)]
-struct GitRev(String);
-
-impl GitRev {
-    fn short(&self) -> &str {
-        &self.0.get(0..7).unwrap_or(&self.0)
-    }
-}
-
-impl From<&str> for GitRev {
-    fn from(rev: &str) -> Self {
-        GitRev(rev.to_string())
-    }
 }
