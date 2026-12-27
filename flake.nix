@@ -37,6 +37,7 @@
             rust-analyzer
             rustc
             (rustfmt.override { asNightly = true; })
+            bacon
           ];
         };
       });
