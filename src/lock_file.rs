@@ -90,15 +90,15 @@ pub enum NodeLocked {
 impl NodeLocked {
     pub fn rev(&self) -> &str {
         match self {
-            NodeLocked::Github { rev, .. } => rev,
-            NodeLocked::Tarball { rev, .. } => rev,
+            Self::Github { rev, .. } => rev,
+            Self::Tarball { rev, .. } => rev,
         }
     }
 
     pub fn last_modified(&self) -> OffsetDateTime {
         match self {
-            NodeLocked::Github { last_modified, .. } => *last_modified,
-            NodeLocked::Tarball { last_modified, .. } => *last_modified,
+            Self::Github { last_modified, .. } => *last_modified,
+            Self::Tarball { last_modified, .. } => *last_modified,
         }
     }
 }
@@ -132,7 +132,7 @@ pub enum NodeOriginal {
 impl NodeOriginal {
     pub fn flake_ref(&self) -> String {
         match self {
-            NodeOriginal::Github {
+            Self::Github {
                 owner,
                 repo,
                 ref_,
@@ -159,8 +159,15 @@ impl NodeOriginal {
                     format!("{}?{}", url, params.join("&"))
                 }
             }
-            NodeOriginal::Indirect { id } => id.to_owned(),
-            NodeOriginal::Tarball { url } => url.to_owned(),
+            Self::Indirect { id } => id.to_owned(),
+            Self::Tarball { url } => url.to_owned(),
+        }
+    }
+
+    pub fn repo_url(&self) -> Option<String> {
+        match self {
+            Self::Github { owner, repo, .. } => Some(format!("https://github.com/{owner}/{repo}")),
+            _ => None,
         }
     }
 }

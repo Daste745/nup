@@ -1,12 +1,14 @@
 use misstep::Result;
 use pound::Parse;
 use std::{fs::File, path::PathBuf};
-use time::{format_description::StaticFormatDescription, macros::format_description};
+use time::{
+    OffsetDateTime, format_description::StaticFormatDescription, macros::format_description,
+};
 use yansi::Paint;
 
 use crate::{
     flake_meta::flake_meta,
-    lock_file::{LockFile, Node, NodeInputs, NodeLocked},
+    lock_file::{LockFile, Node, NodeInputs, NodeLocked, NodeOriginal},
 };
 
 mod flake_meta;
@@ -59,47 +61,53 @@ fn main() -> Result<()> {
     println!("Checking for input updates in {}...", &file_path.display());
 
     for (name, node) in root_nodes {
-        let Some(locked) = &node.locked else { continue };
-        let Some(flake_ref) = node.original.as_ref().map(|orig| orig.flake_ref()) else {
+        let Some(locked) = &node.locked else {
             continue;
         };
+        let Some(original) = &node.original else {
+            continue;
+        };
+        let update = check_for_update(locked, original)?;
+        let flake_ref = original.flake_ref();
 
-        let meta = flake_meta(&flake_ref)?;
-        if !cli.all && locked.rev() == meta.revision {
+        if !cli.all && matches!(update, InputUpdate::Unchanged { .. }) {
             continue;
         }
 
-        let repo_url = match locked {
-            NodeLocked::Github { owner, repo, .. } => Some(github_repo_url(owner, repo)),
-            _ => None,
-        };
-        if let Some(url) = repo_url {
-            println!("\n{} ({flake_ref})", name.bold().link(&url));
+        if let Some(repo_url) = original.repo_url() {
+            println!("\n{} ({flake_ref})", name.bold().link(&repo_url));
         } else {
             println!("\n{} ({flake_ref})", name.bold());
-        };
+        }
 
-        let current_short = short_rev(locked.rev());
-        println!(
-            " Current: {} ({})",
-            current_short,
-            locked.last_modified().format(DATE_FORMAT)?.dim(),
-        );
-        let latest_short = short_rev(&meta.revision);
-        println!(
-            " Latest:  {} ({})",
-            latest_short,
-            meta.last_modified.format(DATE_FORMAT)?.dim(),
-        );
-
-        if locked.rev() != meta.revision {
-            if let Some(diff) = match locked {
-                NodeLocked::Github { owner, repo, .. } => Some(format!(
-                    "https://github.com/{owner}/{repo}/compare/{current_short}...{latest_short}",
-                )),
-                _ => None,
-            } {
-                println!(" Diff:    {diff}");
+        match update {
+            InputUpdate::Updated {
+                current_rev,
+                latest_rev,
+                current_date,
+                latest_date,
+                diff_url,
+            } => {
+                println!(
+                    " Current: {} ({})",
+                    current_rev.short(),
+                    current_date.format(DATE_FORMAT)?.dim(),
+                );
+                println!(
+                    " Latest:  {} ({})",
+                    latest_rev.short(),
+                    latest_date.format(DATE_FORMAT)?.dim(),
+                );
+                if let Some(diff_url) = diff_url {
+                    println!(" Diff:    {diff_url}");
+                }
+            }
+            InputUpdate::Unchanged { rev, date } => {
+                println!(
+                    " Current: {} ({})",
+                    rev.short(),
+                    date.format(DATE_FORMAT)?.dim(),
+                );
             }
         }
     }
@@ -107,10 +115,62 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn github_repo_url(owner: &str, repo: &str) -> String {
-    format!("https://github.com/{owner}/{repo}")
+#[derive(Debug)]
+enum InputUpdate {
+    Updated {
+        current_rev: GitRev,
+        latest_rev: GitRev,
+        current_date: OffsetDateTime,
+        latest_date: OffsetDateTime,
+        diff_url: Option<String>,
+    },
+    Unchanged {
+        rev: GitRev,
+        date: OffsetDateTime,
+    },
 }
 
-fn short_rev(rev: &str) -> &str {
-    rev.get(0..7).unwrap_or("")
+fn check_for_update(locked: &NodeLocked, original: &NodeOriginal) -> Result<InputUpdate> {
+    let meta = flake_meta(&original.flake_ref())?;
+
+    if locked.rev() == meta.revision {
+        return Ok(InputUpdate::Unchanged {
+            rev: locked.rev().into(),
+            date: locked.last_modified(),
+        });
+    }
+
+    let current_rev: GitRev = locked.rev().into();
+    let latest_rev: GitRev = meta.revision.as_str().into();
+    let diff_url = match locked {
+        NodeLocked::Github { owner, repo, .. } => Some(format!(
+            "https://github.com/{owner}/{repo}/compare/{}...{}",
+            current_rev.short(),
+            latest_rev.short(),
+        )),
+        _ => None,
+    };
+
+    Ok(InputUpdate::Updated {
+        current_rev,
+        latest_rev,
+        current_date: locked.last_modified(),
+        latest_date: meta.last_modified,
+        diff_url,
+    })
+}
+
+#[derive(Debug)]
+struct GitRev(String);
+
+impl GitRev {
+    fn short(&self) -> &str {
+        &self.0[0..7]
+    }
+}
+
+impl From<&str> for GitRev {
+    fn from(rev: &str) -> Self {
+        GitRev(rev.to_string())
+    }
 }
