@@ -8,7 +8,7 @@ use yansi::Paint;
 
 use crate::{
     flake_meta::flake_meta,
-    lock_file::{LockFile, Node, NodeInputs, NodeLocked, NodeOriginal},
+    lock_file::{LockFile, Node, NodeInput, NodeLocked, NodeOriginal},
 };
 use nup::GitRev;
 
@@ -49,11 +49,11 @@ fn main() -> Result<()> {
         .root()
         .inputs
         .iter()
-        .filter_map(|(name, inputs)| match inputs {
+        .filter_map(|(name, input)| match input {
             // NOTE: name=as declared in `flake.nix`, id=`nodes.<id>`
-            NodeInputs::One(id) => Some((name, id)),
-            // TODO)) Don't let this happen at parse-time, or raise some warning
-            _ => None,
+            NodeInput::Id(id) => Some((name, id)),
+            // NOTE: `follows` inputs have no updateable lock of their own
+            NodeInput::Follows(_) => None,
         })
         .filter_map(|(name, id)| lock.node(id).map(|node| (name, node)))
         .collect();

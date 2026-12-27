@@ -20,16 +20,16 @@ impl LockFile {
             .expect("Node 'root' must be present")
     }
 
-    pub fn node(&self, name: &str) -> Option<&Node> {
-        self.nodes.get(name)
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.get(id)
     }
 }
 
-/// `nodes.<name>`
+/// `nodes.<id>`
 #[derive(Deserialize, Debug)]
 pub struct Node {
     #[serde(default)]
-    pub inputs: HashMap<String, NodeInputs>,
+    pub inputs: HashMap<String, NodeInput>,
     pub locked: Option<NodeLocked>,
     pub original: Option<NodeOriginal>,
     #[allow(dead_code)]
@@ -41,22 +41,37 @@ fn default_true() -> bool {
     true
 }
 
-// TODO)) Always parse to `Vec<String>`
-// https://stackoverflow.com/questions/41151080/deserialize-a-json-string-or-array-of-strings-into-a-vec#76522884
-/// `nodes.<name>.inputs`
-///
-/// `nodes.root.inputs` always parses its values to [`Inputs::One`]
-///
-/// Other nodes differ depending on the amount of inputs
+/// `nodes.<id>.inputs.<name>`
 #[derive(Deserialize, Debug)]
 #[serde(untagged)]
-pub enum NodeInputs {
-    One(String),
+pub enum NodeInput {
+    /// ID of the locked node - `nodes.<id>`
+    Id(String),
+
+    /// Path of input names to follow, starting from `nodes.root.inputs`
+    ///
+    /// Input with `follows` on its inputs
+    /// ----------------------------------
+    /// `flake.nix`:  `inputs.nib.inputs.nixpkgs.follows = "nixpkgs"`
+    /// `flake.lock`: `nodes.nib.inputs.nixpkgs` = `["nixpkgs"]` in the lockfile.
+    ///
+    /// The `nixpkgs` input of `nib` needs to be resolved from `nodes.root.inputs.nixpkgs`.
+    ///
+    /// `follows` input, without url
+    /// ----------------------------
+    /// `flake.nix`:
+    /// ```nix
+    /// inputs.flake-utils.url = "github:numtide/flake-utils";
+    /// inputs.systems.follows = "flake-utils/systems";
+    /// ```
+    /// `flake.lock`: `nodes.root.inputs.systems` = `["flake-utils", "systems"]`
+    ///
+    /// `systems` needs to be resolved by walking its `follows` path.
     #[allow(dead_code)]
-    Many(Vec<String>),
+    Follows(Vec<String>),
 }
 
-/// `nodes.<name>.locked`
+/// `nodes.<id>.locked`
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type")]
 pub enum NodeLocked {
@@ -110,7 +125,7 @@ impl NodeLocked {
     }
 }
 
-/// `nodes.<name>.original`
+/// `nodes.<id>.original`
 ///
 /// https://nix.dev/manual/nix/2.35/command-ref/new-cli/nix3-flake.html#types
 #[derive(Deserialize, Debug)]
