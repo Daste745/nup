@@ -1,4 +1,4 @@
-use misstep::Result;
+use misstep::{Result, ResultExt, bail};
 use nix_command::NixCommand;
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -18,6 +18,12 @@ pub fn flake_meta(flake_ref: &str) -> Result<FlakeMeta> {
         .arg("--json")
         .arg(flake_ref);
 
-    let out = cmd.output()?;
-    Ok(serde_json::from_slice(&out.stdout)?)
+    let out = cmd.output().context("failed to get flake metadata")?;
+    if !out.status.success() {
+        // TODO)) Nicer formatting for the error message
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        bail!("{}", stderr.trim());
+    }
+
+    Ok(serde_json::from_slice(&out.stdout).context("failed to parse flake metadata")?)
 }
