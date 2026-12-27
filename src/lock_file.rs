@@ -125,6 +125,8 @@ pub enum NodeOriginal {
         ref_: Option<String>,
         /// Commit hash
         rev: Option<String>,
+        /// Directory within the repository
+        dir: Option<String>,
     },
 
     #[serde(rename = "tarball")]
@@ -158,10 +160,10 @@ impl NodeOriginal {
                 host,
             } => {
                 let url = match (ref_, rev) {
-                    (Some(ref_), None) => format!("github:{owner}/{repo}/{ref_}"),
+                    (Some(ref_), None) => format!("{owner}/{repo}/{ref_}"),
                     // NOTE: Github inputs don't support ref+rev at once - rev is more specific
-                    (_, Some(rev)) => format!("github:{owner}/{repo}/{rev}"),
-                    (None, None) => format!("github:{owner}/{repo}"),
+                    (_, Some(rev)) => format!("{owner}/{repo}/{rev}"),
+                    (None, None) => format!("{owner}/{repo}"),
                 };
 
                 let mut params: Vec<String> = Vec::new();
@@ -172,18 +174,26 @@ impl NodeOriginal {
                     params.push(format!("host={host}"))
                 }
 
-                if params.is_empty() {
-                    url
+                if !params.is_empty() {
+                    format!("github:{}?{}", url, params.join("&"))
                 } else {
-                    format!("{}?{}", url, params.join("&"))
+                    format!("github:{}", url)
                 }
             }
-            Self::Indirect { id, ref_, rev } => match (ref_, rev) {
-                (Some(ref_), Some(rev)) => format!("{id}/{ref_}/{rev}"),
-                (Some(ref_), None) => format!("{id}/{ref_}"),
-                (None, Some(rev)) => format!("{id}/{rev}"),
-                (None, None) => id.to_owned(),
-            },
+            Self::Indirect { id, ref_, rev, dir } => {
+                let url = match (ref_, rev) {
+                    (Some(ref_), Some(rev)) => format!("{id}/{ref_}/{rev}"),
+                    (Some(ref_), None) => format!("{id}/{ref_}"),
+                    (None, Some(rev)) => format!("{id}/{rev}"),
+                    (None, None) => id.to_owned(),
+                };
+
+                if let Some(dir) = dir {
+                    format!("flake:{}?dir={dir}", url)
+                } else {
+                    format!("flake:{url}")
+                }
+            }
             Self::Tarball { url } => url.to_owned(),
         }
     }
@@ -335,8 +345,9 @@ mod tests {
             id: "nix-darwin".into(),
             ref_: None,
             rev: None,
+            dir: None,
         };
-        assert_eq!(node.flake_ref(), "nix-darwin");
+        assert_eq!(node.flake_ref(), "flake:nix-darwin");
     }
 
     #[test]
@@ -345,8 +356,9 @@ mod tests {
             id: "nix-darwin".into(),
             ref_: Some("nix-darwin-26.05".into()),
             rev: None,
+            dir: None,
         };
-        assert_eq!(node.flake_ref(), "nix-darwin/nix-darwin-26.05");
+        assert_eq!(node.flake_ref(), "flake:nix-darwin/nix-darwin-26.05");
     }
 
     #[test]
@@ -355,10 +367,11 @@ mod tests {
             id: "nix-darwin".into(),
             ref_: None,
             rev: Some("aaa4e28e7cb148f657c0d96430eca40c2c1f3688".into()),
+            dir: None,
         };
         assert_eq!(
             node.flake_ref(),
-            "nix-darwin/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
+            "flake:nix-darwin/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
         );
     }
 
@@ -368,10 +381,47 @@ mod tests {
             id: "nix-darwin".into(),
             ref_: Some("nix-darwin-26.05".into()),
             rev: Some("aaa4e28e7cb148f657c0d96430eca40c2c1f3688".into()),
+            dir: None,
         };
         assert_eq!(
             node.flake_ref(),
-            "nix-darwin/nix-darwin-26.05/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
+            "flake:nix-darwin/nix-darwin-26.05/aaa4e28e7cb148f657c0d96430eca40c2c1f3688",
+        );
+    }
+
+    #[test]
+    fn flake_ref_indirect_with_dir() {
+        let node = NodeOriginal::Indirect {
+            id: "templates".into(),
+            ref_: None,
+            rev: None,
+            dir: Some("trivial".into()),
+        };
+        assert_eq!(node.flake_ref(), "flake:templates?dir=trivial");
+    }
+
+    #[test]
+    fn flake_ref_indirect_with_ref_and_dir() {
+        let node = NodeOriginal::Indirect {
+            id: "templates".into(),
+            ref_: Some("master".into()),
+            rev: None,
+            dir: Some("trivial".into()),
+        };
+        assert_eq!(node.flake_ref(), "flake:templates/master?dir=trivial");
+    }
+
+    #[test]
+    fn flake_ref_indirect_with_rev_and_dir() {
+        let node = NodeOriginal::Indirect {
+            id: "templates".into(),
+            ref_: None,
+            rev: Some("3348e5b68b7a53c1ef9d20605c3cad169f65899a".into()),
+            dir: Some("trivial".into()),
+        };
+        assert_eq!(
+            node.flake_ref(),
+            "flake:templates/3348e5b68b7a53c1ef9d20605c3cad169f65899a?dir=trivial"
         );
     }
 
