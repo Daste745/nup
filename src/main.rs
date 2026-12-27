@@ -1,6 +1,6 @@
 use misstep::Result;
 use pound::Parse;
-use std::{fs::File, path::PathBuf};
+use std::{fs::File, path::PathBuf, sync::mpsc, thread};
 use time::{
     OffsetDateTime, format_description::StaticFormatDescription, macros::format_description,
 };
@@ -60,57 +60,57 @@ fn main() -> Result<()> {
 
     println!("Checking for input updates in {}...", &file_path.display());
 
-    for (name, node) in root_nodes {
-        let Some(locked) = &node.locked else {
-            continue;
-        };
-        let Some(original) = &node.original else {
-            continue;
-        };
-        let update = check_for_update(locked, original)?;
-        let flake_ref = original.flake_ref();
-
-        if !cli.all && matches!(update, InputUpdate::Unchanged { .. }) {
-            continue;
+    let (tx, rx) = mpsc::channel();
+    thread::scope(|s| -> Result<()> {
+        // Spawn a thread for each root node
+        for (name, node) in root_nodes {
+            let Some(locked) = &node.locked else {
+                continue;
+            };
+            let Some(original) = &node.original else {
+                continue;
+            };
+            let tx = tx.clone();
+            s.spawn(move || {
+                let update = check_for_update(locked, original);
+                let _ = tx.send((name.clone(), original, update));
+            });
         }
+        drop(tx);
 
-        if let Some(repo_url) = original.repo_url() {
-            println!("\n{} ({flake_ref})", name.bold().link(&repo_url));
-        } else {
-            println!("\n{} ({flake_ref})", name.bold());
-        }
+        // Go through results as they come in
+        let mut failed = Vec::new();
+        for (name, original, update) in rx {
+            let flake_ref = original.flake_ref();
 
-        match update {
-            InputUpdate::Updated {
-                current_rev,
-                latest_rev,
-                current_date,
-                latest_date,
-                diff_url,
-            } => {
-                println!(
-                    " Current: {} ({})",
-                    current_rev.short(),
-                    current_date.format(DATE_FORMAT)?.dim(),
-                );
-                println!(
-                    " Latest:  {} ({})",
-                    latest_rev.short(),
-                    latest_date.format(DATE_FORMAT)?.dim(),
-                );
-                if let Some(diff_url) = diff_url {
-                    println!(" Diff:    {diff_url}");
+            let update = match update {
+                Ok(update) => update,
+                Err(err) => {
+                    failed.push((name, flake_ref, err));
+                    continue;
                 }
+            };
+
+            if !cli.all && matches!(update, InputUpdate::Unchanged { .. }) {
+                continue;
             }
-            InputUpdate::Unchanged { rev, date } => {
-                println!(
-                    " Current: {} ({})",
-                    rev.short(),
-                    date.format(DATE_FORMAT)?.dim(),
-                );
+
+            if let Some(repo_url) = original.repo_url() {
+                println!("\n{} ({flake_ref})", name.bold().link(&repo_url));
+            } else {
+                println!("\n{} ({flake_ref})", name.bold());
             }
+
+            print_update(&update)?;
         }
-    }
+
+        // Print any failed updates at the end
+        for (name, flake_ref, err) in failed {
+            println!("\n{} ({flake_ref})\n{}", name.bold(), err);
+        }
+
+        Ok(())
+    })?;
 
     Ok(())
 }
@@ -160,12 +160,46 @@ fn check_for_update(locked: &NodeLocked, original: &NodeOriginal) -> Result<Inpu
     })
 }
 
+fn print_update(update: &InputUpdate) -> Result<()> {
+    match update {
+        InputUpdate::Updated {
+            current_rev,
+            latest_rev,
+            current_date,
+            latest_date,
+            diff_url,
+        } => {
+            println!(
+                " Current: {} ({})",
+                current_rev.short(),
+                current_date.format(DATE_FORMAT)?.dim(),
+            );
+            println!(
+                " Latest:  {} ({})",
+                latest_rev.short(),
+                latest_date.format(DATE_FORMAT)?.dim(),
+            );
+            if let Some(diff_url) = diff_url {
+                println!(" Diff:    {diff_url}");
+            }
+        }
+        InputUpdate::Unchanged { rev, date } => {
+            println!(
+                " Current: {} ({})",
+                rev.short(),
+                date.format(DATE_FORMAT)?.dim(),
+            );
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 struct GitRev(String);
 
 impl GitRev {
     fn short(&self) -> &str {
-        &self.0[0..7]
+        &self.0.get(0..7).unwrap_or(&self.0)
     }
 }
 
