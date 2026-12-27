@@ -10,7 +10,7 @@ use crate::{
     flake_meta::flake_meta,
     lock_file::{LockFile, Node, NodeInput, NodeLocked, NodeOriginal},
 };
-use nup::GitRev;
+use nup::{GitRev, NIXPKGS_GITHUB_REPO_URL, is_nixpkgs_tarball_url};
 
 mod flake_meta;
 mod lock_file;
@@ -149,15 +149,11 @@ fn check_for_update(locked: &NodeLocked, original: &NodeOriginal) -> Result<Inpu
             latest_rev.short(),
         )),
         // NOTE: Special case for nixpkgs tarballs
-        NodeLocked::Tarball { rev, url, .. }
-            if url.starts_with("https://releases.nixos.org/nixpkgs") =>
-        {
-            Some(format!(
-                "https://github.com/nixos/nixpkgs/compare/{}...{}",
-                current_rev.short(),
-                latest_rev.short(),
-            ))
-        }
+        NodeLocked::Tarball { rev, url, .. } if is_nixpkgs_tarball_url(url) => Some(format!(
+            "{NIXPKGS_GITHUB_REPO_URL}/compare/{}...{}",
+            current_rev.short(),
+            latest_rev.short(),
+        )),
         _ => None,
     };
 

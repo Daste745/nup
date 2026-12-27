@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use nup::{NIXPKGS_GITHUB_REPO_URL, is_nixpkgs_tarball_url};
 use serde::Deserialize;
 use time::OffsetDateTime;
 
@@ -119,13 +120,11 @@ impl NodeLocked {
     pub fn repo_url(&self) -> Option<String> {
         match self {
             Self::Github { owner, repo, .. } => Some(format!("https://github.com/{owner}/{repo}")),
-            Self::Tarball { url, .. } => {
-                // NOTE: Special case for nixpkgs tarballs
-                if url.starts_with("https://releases.nixos.org/nixpkgs") {
-                    return Some("https://github.com/nixos/nixpkgs".into());
-                }
-                None
+            // NOTE: Special case for nixpkgs tarballs
+            Self::Tarball { url, .. } if is_nixpkgs_tarball_url(url) => {
+                Some(NIXPKGS_GITHUB_REPO_URL.into())
             }
+            _ => None,
         }
     }
 }
